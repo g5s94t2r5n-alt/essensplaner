@@ -520,8 +520,8 @@ async function planRange(){
       if (keys.includes(k) && plan[k]){ ps[k]={id:plan[k].id,gekocht:false}; await api('slots', {method:'POST', body:{tag,mahlzeit,rezept_id:plan[k].id,gekocht:false,geaendert:now}, prefer:'resolution=merge-duplicates,return=minimal'}); }
       else if (v) await api(`slots?tag=eq.${tag}&mahlzeit=eq.${mahlzeit}`, {method:'DELETE'});
     }
-    // Alte Listen: was weder abgehakt noch in die Erinnerungen übertragen ist, wird durch die neue Liste ersetzt.
-    await api(`einkaufsliste?woche=neq.${start}&gekauft=is.false&exportiert=is.false`, {method:'DELETE'});
+    // Alte Listen komplett löschen (auch Abgehaktes und schon in die Erinnerungen Übertragenes), damit die Liste nicht wächst.
+    await api(`einkaufsliste?woche=neq.${start}`, {method:'DELETE'});
     S.planSlots=ps; const l={}; li.forEach(r=>l[r.key]=r); S.list=l;
     await syncList();
     closeDlg(); week=monday(new Date()); await refresh();
