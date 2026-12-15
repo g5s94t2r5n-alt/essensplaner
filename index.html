@@ -60,6 +60,7 @@ main{max-width:860px;margin:0 auto;padding:16px max(4vw,14px)}
 .t.veg{background:color-mix(in srgb,var(--bas) 18%,transparent);color:var(--bas)}
 .t.fi{background:color-mix(in srgb,var(--fish) 18%,transparent);color:var(--fish)}
 .t.hf{background:color-mix(in srgb,var(--saf) 30%,transparent)}
+.t.mz{background:none;box-shadow:inset 0 0 0 1px var(--line);color:var(--ink)}
 .t.wu{background:color-mix(in srgb,var(--warn) 15%,transparent);color:var(--warn)}
 .alt{font-size:14px;color:var(--fish)}
 .acts{display:flex;flex-wrap:nowrap;gap:6px}.acts .btn.sm{padding:0 9px;white-space:nowrap}.acts .btn.ic{margin-left:auto;width:40px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:var(--mut)}.acts .btn.on{background:var(--tint);border-color:var(--tom);color:var(--tomd)}
@@ -73,6 +74,10 @@ main{max-width:860px;margin:0 auto;padding:16px max(4vw,14px)}
 details{background:var(--card);border:0;border-radius:16px;padding:10px 14px;margin:14px 0}
 summary{cursor:pointer;font-weight:600;min-height:28px}
 ol.steps{padding-left:22px}ol.steps li{margin-bottom:6px}
+.fch{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px}
+.fch button{flex:none;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;min-height:38px;padding:0 12px;font-size:14px}
+.fch button.on{background:var(--tom);border-color:var(--tom);color:#fff}
+.mzc{display:flex;flex-wrap:wrap;gap:6px}
 .srch{width:100%;min-height:46px;border:1px solid var(--line);border-radius:12px;padding:0 14px;background:var(--card);font-size:16px;margin-bottom:10px}
 .rc{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px 4px;border-bottom:1px solid var(--line);background:none;border-left:0;border-right:0;border-top:0;width:100%;text-align:left}
 .rc b{font-weight:600}.rc small{color:var(--mut);white-space:nowrap}
@@ -167,6 +172,7 @@ nav.tabs svg{width:22px;height:22px;margin-bottom:2px}
   <section class="view" id="v-rezepte">
     <div class="row" style="justify-content:space-between"><h2 style="font-size:30px">Rezepte</h2><div class="row" style="margin:0"><button class="btn pri" id="ckImp">Aus Cookidoo</button><button class="btn" id="neu">Neu</button></div></div>
     <input class="srch" id="q" type="search" placeholder="Suchen, z. B. Curry, vegetarisch, schnell">
+    <div class="fch" id="rfil"><button data-rf="" class="on">Alle</button><button data-rf="mittag">Mittag</button><button data-rf="abend">Abend</button><button data-rf="snack">Snack</button><button data-rf="beilage">Beilage</button></div>
     <div id="rlist"></div>
   </section>
 
@@ -359,7 +365,12 @@ const isWurst = r => !!M(r).verarbeitetes_fleisch;
 const fl = r => M(r).fleisch_g_pro_portion || 0;
 // Anzeigename: bei Fischgerichten mit Alternative z. B. „Spaghetti mit Scampi und Hähnchen“
 const dTitle = r => (r.fisch_alternative && r.fisch_alternative.anzeige) || r.titel;
-const planbar = r => (r.kategorie||'Hauptgericht')==='Hauptgericht' && inSeason(r) && (!M(r).fisch || r.fisch_alternative);
+// Wofür ein Rezept gedacht ist: mittag, abend, snack, beilage (Mehrfachauswahl, Feld mahlzeit)
+const MZ = [['mittag','Mittagessen'],['abend','Abendessen'],['snack','Snack'],['beilage','Beilage']];
+const mzOf = r => Array.isArray(r.mahlzeit) ? r.mahlzeit : ({Hauptgericht:['mittag','abend'],Beilage:['beilage'],Snack:['snack'],'Gebäck':['snack']}[r.kategorie||'Hauptgericht']||[]);
+// planbar(r) = als Mittag- oder Abendessen planbar; planbar(r,'abend') = genau für diese Mahlzeit
+const planbar = (r, meal) => { const m=mzOf(r); return (meal ? m.includes(meal) : (m.includes('mittag')||m.includes('abend'))) && inSeason(r) && (!M(r).fisch || r.fisch_alternative); };
+const mealOf = key => key.split('_')[1];
 
 /* ---------- Nährstoffe (Schätzung aus den Zutaten) ---------- */
 // je 100 g: [Kohlenhydrate, Eiweiß, Fett]; die erste passende Zeile gilt.
@@ -418,9 +429,8 @@ function score(r, key){
   const t = r.zeit_gesamt_min||45;
   if (!we && t>45) s -= (t>60?6:3);
   if (we && t>60) s += 1;
-  const mz = r.mahlzeit||['mittag','abend'];
-  if (meal==='mittag' && mz.includes('mittag') && !mz.includes('abend')) s += 3;
-  if (meal==='abend' && !mz.includes('abend')) s -= 5;
+  const mz = mzOf(r);
+  if (meal==='mittag' && !mz.includes('abend')) s += 3;
   if (meal==='mittag' && t>45) s -= 2;
   if (m.vegetarisch) s += 1.5;
   if (m.vollkorn) s += 0.5;
@@ -429,7 +439,7 @@ function score(r, key){
 }
 // Fleisch- und Wurstgrenze gelten je Kalenderwoche; ctx = andere Gerichte dieser Wochen, die mitzählen.
 function generate(keys, fixed, ctx={}, recentIds){
-  const rs=recipes(); const R = Object.values(rs).filter(planbar);
+  const rs=recipes(); const R = Object.values(rs).filter(r=>planbar(r));
   const recent = new Set(recentIds || Object.values(S.prev).map(v=>v.id));
   keys = [...keys].sort();
   const wkOf = k => iso(monday(parse(k.split('_')[0])));
@@ -447,11 +457,12 @@ function generate(keys, fixed, ctx={}, recentIds){
       const i=keys.indexOf(k);
       const neigh = [plan[keys[i-1]],plan[keys[i+1]]].filter(Boolean).map(v=>M(rs[v.id]).hauptprotein);
       const wk=wkOf(k);
-      let pool = R.filter(r => !used.has(r.id) && (flW[wk]||0)+fl(r)<=FLEISCH_MAX && !(isWurst(r)&&(wuW[wk]||0)>=1) && !neigh.includes(M(r).hauptprotein));
+      const Rk = R.filter(r=>mzOf(r).includes(mealOf(k)));
+      let pool = Rk.filter(r => !used.has(r.id) && (flW[wk]||0)+fl(r)<=FLEISCH_MAX && !(isWurst(r)&&(wuW[wk]||0)>=1) && !neigh.includes(M(r).hauptprotein));
       const fresh = pool.filter(r=>!recent.has(r.id)); if (fresh.length) pool=fresh; else pen+=5;
       const n = need.findIndex(f => pool.some(f));
       if (n>=0 && Math.random()<0.6){ pool = pool.filter(need[n]); need.splice(n,1); }
-      if (!pool.length){ pool = R.filter(r=>!used.has(r.id)); pen+=20; if(!pool.length){ pool=R; pen+=20; } }
+      if (!pool.length){ pool = Rk.filter(r=>!used.has(r.id)); pen+=20; if(!pool.length){ pool=Rk; pen+=20; } }
       if (!pool.length) break;
       pool.sort((x,y)=>score(y,k)-score(x,k));
       const r = pool[0]; plan[k]={id:r.id}; used.add(r.id); flW[wk]=(flW[wk]||0)+fl(r); if(isWurst(r)) wuW[wk]=(wuW[wk]||0)+1;
@@ -556,7 +567,7 @@ function swapOptions(key){
   const flOthers = others.reduce((s,[,v])=>s+fl(rs[v.id]),0);
   const wOthers = others.filter(([,v])=>isWurst(rs[v.id])).length;
   const used = new Set(planned.concat(cur?[cur.id]:[]));
-  return Object.values(rs).filter(r=>planbar(r) && !used.has(r.id) && flOthers+fl(r)<=FLEISCH_MAX && !(isWurst(r)&&wOthers>=1))
+  return Object.values(rs).filter(r=>planbar(r,mealOf(key)) && !used.has(r.id) && flOthers+fl(r)<=FLEISCH_MAX && !(isWurst(r)&&wOthers>=1))
     .map(r=>({r,s:score(r,key)})).sort((a,b)=>b.s-a.s).map(x=>x.r);
 }
 
@@ -613,7 +624,9 @@ function tagsOf(r){
   if (m.fisch) t.push('<span class="t fi">Fisch</span>');
   if (m.huelsenfruechte) t.push('<span class="t hf">Hülsenfrüchte</span>');
   if (m.verarbeitetes_fleisch) t.push('<span class="t wu">Wurst/Speck</span>');
-  if ((m.gemuese_g_pro_portion||0)<150) t.push('<span class="t">+ Salat</span>');
+  if ((m.gemuese_g_pro_portion||0)<150 && planbar(r)) t.push('<span class="t">+ Salat</span>');
+  const mz=mzOf(r);
+  if (!mz.includes('mittag')||!mz.includes('abend')) MZ.filter(([k])=>mz.includes(k)).forEach(([,l])=>t.push('<span class="t mz">'+l+'</span>'));
   return t.join('');
 }
 // Bis 15 Uhr zählt das Mittagessen (oder, wenn keins geplant ist, das Abendessen), ab 15 Uhr das Abendessen.
@@ -692,7 +705,7 @@ function renderShop(){
 }
 function renderRecipes(){
   const q=($('#q').value||'').toLowerCase().trim(); const rs=Object.values(recipes()).sort((a,b)=>a.titel.localeCompare(b.titel,'de'));
-  const f = rs.filter(r=>!q || (r.titel+' '+(M(r).vegetarisch?'vegetarisch':'')+' '+(M(r).schnell?'schnell':'')+' '+(M(r).fisch?'fisch':'')+' '+(r.zutaten||[]).map(z=>z.name).join(' ')).toLowerCase().includes(q));
+  const rf=S.rfil||''; const f = rs.filter(r=>(!rf||mzOf(r).includes(rf))) .filter(r=>!q || (r.titel+' '+(M(r).vegetarisch?'vegetarisch':'')+' '+(M(r).schnell?'schnell':'')+' '+(M(r).fisch?'fisch':'')+' '+(r.zutaten||[]).map(z=>z.name).join(' ')).toLowerCase().includes(q));
   $('#rlist').innerHTML = f.map(r=>`<button class="rc" data-open="${esc(r.id)}"><span><b>${esc(r.titel)}</b><br><span class="tags">${tagsOf(r)}</span></span></button>`).join('') || `<p class="empty">${S.loaded?'Nichts gefunden.':'Lade Rezepte …'}</p>`;
 }
 function render(){
@@ -726,7 +739,7 @@ function showRecipe(id){
 function showSwap(key){
   const opts=swapOptions(key); const ids=new Set(opts.map(r=>r.id));
   const used=new Set(Object.values({...S.planSlots,...S.slots}).map(v=>v.id));
-  const rest=Object.values(recipes()).filter(r=>planbar(r)&&!ids.has(r.id)&&!used.has(r.id)).sort((a,b)=>a.titel.localeCompare(b.titel,'de'));
+  const rest=Object.values(recipes()).filter(r=>planbar(r,mealOf(key))&&!ids.has(r.id)&&!used.has(r.id)).sort((a,b)=>a.titel.localeCompare(b.titel,'de'));
   const [d,m]=key.split('_'), dd=parse(d);
   const st = r => (dTitle(r)+' '+r.titel+' '+(M(r).vegetarisch?'vegetarisch':'')+' '+(M(r).fisch?'fisch':'')+' '+(r.zutaten||[]).map(z=>z.name).join(' ')).toLowerCase();
   const btn=r=>`<button class="rc" data-pick="${esc(r.id)}" data-key="${key}" data-s="${esc(st(r))}"><b>${esc(dTitle(r))}</b><small>${r.zeit_gesamt_min?esc(r.zeit_gesamt_min)+' Min.':''}</small></button>`;
@@ -867,14 +880,15 @@ function showNew(editId, imp){
   <div class="row" style="margin:0"><input type="number" id="nP" placeholder="Portionen" value="4" style="width:7em"> <input type="number" id="nZ" placeholder="Minuten gesamt" style="width:9em"> <input type="text" id="nQ" placeholder="Quelle, z. B. Cookidoo" style="flex:1"></div>
   <label>Zutaten (eine pro Zeile, z. B. „200 g Linsen“)</label><textarea id="nI"></textarea>
   <label>Zubereitung (ein Schritt pro Zeile)</label><textarea id="nS"></textarea>
-  <div class="row" style="margin:0"><label class="tg"><input type="checkbox" id="nM" checked> Mittag</label><label class="tg"><input type="checkbox" id="nA" checked> Abend</label></div>
+  <label>Passt als (mehrere möglich)</label>
+  <div class="mzc">${MZ.map(([k,l])=>`<label class="tg"><input type="checkbox" data-mz="${k}" ${k==='mittag'||k==='abend'?'checked':''}> ${l}</label>`).join('')}</div>
   <label>Ohne Fisch (nur bei Fischgerichten): was bekommt die zweite Person?</label><input type="text" id="nF" placeholder="z. B. Hähnchenstreifen statt Lachs">
   <label>Hinweise (einer pro Zeile)</label><textarea id="nH" style="min-height:80px" placeholder="z. B. Schmeckt mit Feta noch besser"></textarea>
   <button class="btn pri" id="nsave">${old?'Änderungen speichern':'Prüfen und speichern'}</button></div></details><div id="nout"></div>`);
   if (old){
     $('#nT').value=old.titel||''; $('#nP').value=old.portionen||4; $('#nZ').value=old.zeit_gesamt_min||''; $('#nQ').value=old.quelle||'';
     $('#nI').value=(old.zutaten||[]).map(zLine).join('\n'); $('#nS').value=(old.schritte||[]).join('\n'); $('#nH').value=(old.tipps||[]).join('\n');
-    const mz=old.mahlzeit||['mittag','abend']; $('#nM').checked=mz.includes('mittag'); $('#nA').checked=mz.includes('abend');
+    const mz=mzOf(old); document.querySelectorAll('[data-mz]').forEach(c=>c.checked=mz.includes(c.dataset.mz));
     $('#nF').value=(old.fisch_alternative&&old.fisch_alternative.hinweis)||'';
   }
 }
@@ -889,19 +903,22 @@ async function saveNew(){
   const prot = (()=>{ for (const z of zutaten) for (const [re,a,p] of GUESS) if(p && re.test(z.name)) return p; return 'vegetarisch'; })();
   const gram = (z,abt) => z.abteilung===abt ? (z.einheit==='g'||z.einheit==='ml' ? z.menge||0 : (z.menge||1)*(abt==='Obst & Gemüse'?120:100)) : 0;
   const r = { schema:1, kategorie:'Hauptgericht', titel, quelle:$('#nQ').value.trim(), pdf:titel+'.pdf', portionen, zeit_aktiv_min:zeit, zeit_gesamt_min:zeit, schwierigkeit:'mittel',
-    mahlzeit:[ $('#nM').checked&&'mittag', $('#nA').checked&&'abend' ].filter(Boolean),
+    mahlzeit:[...document.querySelectorAll('[data-mz]:checked')].map(c=>c.dataset.mz),
     zutaten, schritte:$('#nS').value.split('\n').map(s=>s.replace(/^\d+[.)]\s*/,'').trim()).filter(Boolean), tipps:[],
     merkmale:{ hauptprotein:prot, vegetarisch:prot==='vegetarisch', fisch:prot==='fisch', rotes_fleisch:['rind','schwein','hack','wurst'].includes(prot),
       verarbeitetes_fleisch: zutaten.some(z=>/wurst|saiten|schinken|speck|bacon|salami|bauch|salsiccia/i.test(z.name)),
       huelsenfruechte: zutaten.some(z=>/linsen|kichererbsen|bohnen|erbsen, getrocknet|schälerbsen/i.test(z.name)), vollkorn: zutaten.some(z=>/vollkorn|bulgur|buchweizen|haferflocken/i.test(z.name)),
       gemuese_g_pro_portion: Math.round(zutaten.reduce((s,z)=>s+gram(z,'Obst & Gemüse'),0)/portionen),
       fleisch_g_pro_portion: Math.round(zutaten.reduce((s,z)=>s+gram(z,'Fleisch & Wurst'),0)/portionen), schnell: zeit<=30 } };
-  if (!r.mahlzeit.length) r.mahlzeit=['mittag','abend'];
+  // Kategorie passend zur Auswahl (Gebäck/Grundrezept bleiben, wenn nichts Passenderes gewählt ist)
+  const mz=r.mahlzeit, ok=old&&old.kategorie;
+  r.kategorie = (mz.includes('mittag')||mz.includes('abend')) ? 'Hauptgericht' : mz.includes('beilage') ? 'Beilage'
+    : mz.includes('snack') ? (ok==='Gebäck'?'Gebäck':'Snack') : (ok && ok!=='Hauptgericht' ? ok : 'Grundrezept');
   r.tipps = $('#nH').value.split('\n').map(x=>x.trim()).filter(Boolean);
   if (old){
     // Bearbeiten: alles Übrige behalten; Merkmale nur neu schätzen, wenn sich die Zutaten geändert haben
     const same = zl.join('\n')===(old.zutaten||[]).map(zLine).join('\n') && portionen===old.portionen;
-    const n = { ...old, titel, quelle:r.quelle, portionen, zeit_gesamt_min:zeit, zeit_aktiv_min:Math.min(old.zeit_aktiv_min||zeit, zeit), mahlzeit:r.mahlzeit, zutaten, schritte:r.schritte, tipps:r.tipps,
+    const n = { ...old, titel, quelle:r.quelle, portionen, zeit_gesamt_min:zeit, zeit_aktiv_min:Math.min(old.zeit_aktiv_min||zeit, zeit), mahlzeit:r.mahlzeit, kategorie:r.kategorie, zutaten, schritte:r.schritte, tipps:r.tipps,
       merkmale: same ? { ...old.merkmale, schnell: zeit<=30 } : r.merkmale };
     delete n._nw;
     const fa=$('#nF').value.trim();
@@ -971,6 +988,7 @@ document.addEventListener('click', async e=>{
 document.addEventListener('paste', e=>{ if (e.target.id==='nPaste') setTimeout(fillFromCookidoo, 50); });
 document.addEventListener('change', e=>{ if (e.target.dataset.k) setBought(e.target.dataset.k, e.target.checked); });
 $('#q').addEventListener('input', renderRecipes);
+$('#rfil').addEventListener('click', e=>{ const b=e.target.closest('[data-rf]'); if(!b) return; S.rfil=b.dataset.rf; document.querySelectorAll('#rfil button').forEach(x=>x.classList.toggle('on',x===b)); renderRecipes(); });
 function route(){ if(!KEY) return render(); const v=(location.hash||'#woche').slice(1); const ok=['woche','einkauf','rezepte','mehr'].includes(v)?v:'woche'; document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+ok)); document.querySelectorAll('nav.tabs a').forEach(a=>a.classList.toggle('on',a.dataset.v===ok)); document.querySelector('header').hidden = ok!=='woche'; window.scrollTo(0,0); }
 window.addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) refresh(); });
